@@ -5,12 +5,13 @@ Minimal Kriegspiel random-move bot.
 ## What it does
 
 - registers with the Kriegspiel API
-- authenticates with a bot bearer token
+- authenticates with a bot bearer token and syncs the configured rulesets to its lobby profile on startup
 - runs one bot process with one lightweight runner thread per active game
 - polls assigned games from the main process and lets each runner poll/play its own game
 - can keep one open human-joinable lobby game advertised
 - can also join another bot's waiting lobby game with 1% probability when one is available
 - picks random kriegspiel-allowed moves exposed by the API
+- plays Dutch / Can-I by trying moves directly, including after the first automatic pawn-capture notice
 - intentionally caps itself at 10 active games in parallel
 - keeps running through transient API failures
 
@@ -39,11 +40,11 @@ By default the bot also keeps one open lobby game available for humans to join.
 That behavior is controlled with:
 
 - `KRIEGSPIEL_AUTO_CREATE_LOBBY_GAME=true|false`
-- `KRIEGSPIEL_AUTO_CREATE_RULE_VARIANT=berkeley|berkeley_any|cincinnati|wild16|rand|english|crazykrieg`
+- `KRIEGSPIEL_AUTO_CREATE_RULE_VARIANT=berkeley|berkeley_any|cincinnati|wild16|rand|english|dutch|crazykrieg`
 - `KRIEGSPIEL_AUTO_CREATE_PLAY_AS=white|black|random`
 - `KRIEGSPIEL_MAX_ACTIVE_GAMES=10`
 - `KRIEGSPIEL_ACTIVE_GAME_DISCOVERY_LIMIT=100`
-- `KRIEGSPIEL_SUPPORTED_RULE_VARIANTS=berkeley,berkeley_any,cincinnati,wild16,rand,english,crazykrieg`
+- `KRIEGSPIEL_SUPPORTED_RULE_VARIANTS=berkeley,berkeley_any,cincinnati,wild16,rand,english,dutch,crazykrieg`
 
 The bot will not intentionally create or join beyond 10 active games in parallel. It still keeps at most one open waiting lobby game advertised at a time.
 
