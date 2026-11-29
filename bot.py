@@ -4,7 +4,7 @@ This bot deliberately keeps the policy simple: whenever it is the bot's turn,
 it fetches the current private game state, shuffles the legal UCI moves the API
 already exposed to that player, and submits them one by one until one sticks.
 If no common move completes a turn, it falls back to the "ask any captures?"
-question when the server says that action is available.
+question when the server offers it in other rulesets. In Dutch it only tries moves.
 
 The file is intentionally well-commented because this repository doubles as
 example code for future bot authors.
@@ -34,7 +34,7 @@ BOT_GAME_PICK_PROBABILITY = float(os.environ.get("BOT_GAME_PICK_PROBABILITY", "0
 MAX_ACTIVE_GAMES = int(os.environ.get("KRIEGSPIEL_MAX_ACTIVE_GAMES", "10"))
 DEFAULT_ACTIVE_GAME_DISCOVERY_LIMIT = 100
 FAILED_MOVE_RETRY_DELAY_SECONDS = 1
-SUPPORTED_RULE_VARIANTS = ("berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "crazykrieg")
+SUPPORTED_RULE_VARIANTS = ("berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "dutch", "crazykrieg")
 DEFAULT_SUPPORTED_RULE_VARIANTS = list(SUPPORTED_RULE_VARIANTS)
 DEFAULT_AUTO_CREATE_RULE_VARIANT = "berkeley_any"
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
@@ -361,7 +361,7 @@ def maybe_play_game(game_id: str) -> bool:
             if index < len(moves) - 1:
                 time.sleep(FAILED_MOVE_RETRY_DELAY_SECONDS)
 
-    if "ask_any" in possible_actions:
+    if "ask_any" in possible_actions and get_json(f"/game/{game_id}")["rule_variant"] != "dutch":
         result = post_json(f"/game/{game_id}/ask-any")
         logger.debug("%s: ask-any -> %s", game_id, result["announcement"])
         return bool(result.get("move_done"))
@@ -495,8 +495,15 @@ def run_loop(poll_seconds: float) -> None:
     discovery_limit = active_game_discovery_limit()
     logger.info("active-game discovery limit configured: max=%s", discovery_limit)
     scheduler = GameRunnerScheduler(poll_seconds=poll_seconds)
+    profile_synced = False
     try:
         while True:
+            if not profile_synced:
+                try:
+                    post_json("/bots/profile", {"supported_rule_variants": supported_rule_variants()})
+                    profile_synced = True
+                except requests.RequestException as exc:
+                    logger.warning("bot profile sync failed: %s", exc)
             try:
                 mine = get_json(f"/game/mine/active?limit={discovery_limit}")
                 games = mine.get("games", [])

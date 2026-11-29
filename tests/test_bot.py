@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import bot
 
@@ -13,6 +13,23 @@ import bot
 class BotTests(unittest.TestCase):
     def tearDown(self) -> None:
         bot.configure_runtime_paths()
+
+    def test_lobby_profile_sync_retries_without_interrupting_active_games(self) -> None:
+        with (
+            patch.dict(os.environ, {"KRIEGSPIEL_SUPPORTED_RULE_VARIANTS": "dutch"}),
+            patch.object(bot, "post_json", side_effect=[bot.requests.ConnectionError(), {}]) as post,
+            patch.object(bot, "get_json", return_value={"games": []}),
+            patch.object(bot, "maybe_create_lobby_game"),
+            patch.object(bot, "maybe_join_bot_lobby_game"),
+            patch.object(bot, "GameRunnerScheduler") as scheduler,
+            patch.object(bot.time, "sleep", side_effect=[None, None, KeyboardInterrupt]),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            bot.run_loop(2)
+
+        sync = call("/bots/profile", {"supported_rule_variants": ["dutch"]})
+        self.assertEqual(post.call_args_list, [sync, sync])
+        self.assertEqual(scheduler.return_value.reconcile.call_count, 3)
 
     def test_runtime_paths_isolate_instance_env_and_state(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -87,11 +104,27 @@ class BotTests(unittest.TestCase):
             "allowed_moves": [],
         }
 
-        with patch.object(bot, "get_json", return_value=state):
+        with patch.object(bot, "get_json", side_effect=[state, {"rule_variant": "berkeley_any"}]):
             with patch.object(bot, "post_json", return_value={"announcement": "No pawn captures."}) as post_json:
                 self.assertFalse(bot.maybe_play_game("game-1"))
 
         post_json.assert_called_once_with("/game/game-1/ask-any")
+
+    def test_dutch_bot_only_tries_moves_even_if_every_attempt_fails(self) -> None:
+        state = {
+            "state": "active",
+            "turn": "black",
+            "your_color": "black",
+            "possible_actions": ["move", "ask_any"],
+            "allowed_moves": ["d5c4"],
+        }
+        with (
+            patch.object(bot, "get_json", side_effect=[state, {"rule_variant": "dutch"}]) as get,
+            patch.object(bot, "post_json", return_value={"announcement": "ILLEGAL_MOVE", "move_done": False}) as post,
+        ):
+            self.assertFalse(bot.maybe_play_game("game-1"))
+        self.assertEqual(get.call_args_list, [call("/game/game-1/state"), call("/game/game-1")])
+        post.assert_called_once_with("/game/game-1/move", {"uci": "d5c4"})
 
     def test_open_bot_lobby_candidates_only_include_other_bot_waiting_games(self) -> None:
         with patch.dict("os.environ", {"KRIEGSPIEL_BOT_USERNAME": "randobot"}):
@@ -140,7 +173,7 @@ class BotTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(
                 bot.supported_rule_variants(),
-                ["berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "crazykrieg"],
+                ["berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "dutch", "crazykrieg"],
             )
 
     def test_supported_rule_variants_dedupe_and_ignore_unknown_rulesets(self) -> None:
@@ -198,7 +231,7 @@ class BotTests(unittest.TestCase):
 
         self.assertEqual(
             posts[0]["json"]["supported_rule_variants"],
-            ["berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "crazykrieg"],
+            ["berkeley", "berkeley_any", "cincinnati", "wild16", "rand", "english", "dutch", "crazykrieg"],
         )
         self.assertNotIn("headers", posts[0])
 
